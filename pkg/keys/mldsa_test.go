@@ -2,12 +2,13 @@ package keys
 
 import (
 	"crypto/rand"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 
 	"github.com/DataDog/go-tuf/data"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	fuzz "github.com/google/gofuzz"
 	. "gopkg.in/check.v1"
 )
@@ -27,6 +28,13 @@ func (Mldsa65Suite) TestSignVerify(c *C) {
 	pubData := signer.PublicData()
 	c.Assert(pubData.Type, Equals, data.KeyTypeMLDSA65)
 	c.Assert(pubData.Scheme, Equals, data.KeySchemeMLDSA65)
+
+	// Confirm keyval.public is standard base64 encoding of the raw FIPS 204 public key.
+	var rawVal map[string]string
+	c.Assert(json.Unmarshal(pubData.Value, &rawVal), IsNil)
+	decodedPub, err := base64.StdEncoding.DecodeString(rawVal["public"])
+	c.Assert(err, IsNil)
+	c.Assert(len(decodedPub), Equals, mldsa65.PublicKeySize)
 
 	verifier, err := GetVerifier(pubData)
 	c.Assert(err, IsNil)
@@ -81,8 +89,19 @@ func (Mldsa65Suite) TestUnmarshalPublicKey_Invalid(c *C) {
 	})
 	c.Assert(err, ErrorMatches, ".*json: cannot unmarshal.*")
 
+	// Invalid base64.
+	badB64, err := json.Marshal(map[string]string{"public": "not!valid!base64"})
+	c.Assert(err, IsNil)
+	_, err = GetVerifier(&data.PublicKey{
+		Type:       data.KeyTypeMLDSA65,
+		Scheme:     data.KeySchemeMLDSA65,
+		Algorithms: data.HashAlgorithms,
+		Value:      badB64,
+	})
+	c.Assert(err, ErrorMatches, ".*illegal base64 data.*")
+
 	// Wrong public key length.
-	shortKey, err := json.Marshal(map[string]string{"public": "deadbeef"})
+	shortKey, err := json.Marshal(map[string]string{"public": base64.StdEncoding.EncodeToString([]byte("short"))})
 	c.Assert(err, IsNil)
 	_, err = GetVerifier(&data.PublicKey{
 		Type:       data.KeyTypeMLDSA65,
@@ -99,7 +118,7 @@ func (Mldsa65Suite) TestUnmarshalPublicKey_TooLongContent(c *C) {
 	c.Assert(err, IsNil)
 
 	tooLongPayload, err := json.Marshal(&mldsa65Verifier{
-		PublicKey: data.HexBytes(hex.EncodeToString(randomBytes)),
+		PublicKey: randomBytes,
 	})
 	c.Assert(err, IsNil)
 

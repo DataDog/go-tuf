@@ -27,7 +27,7 @@ func NewMldsa65Verifier() Verifier {
 }
 
 type mldsa65Verifier struct {
-	PublicKey data.HexBytes `json:"public"`
+	PublicKey []byte `json:"public"`
 	pub       mldsa65.PublicKey
 	key       *data.PublicKey
 }
@@ -67,8 +67,8 @@ func (m *mldsa65Verifier) UnmarshalPublicKey(key *data.PublicKey) error {
 }
 
 type Mldsa65PrivateKeyValue struct {
-	Public  data.HexBytes `json:"public"`
-	Private data.HexBytes `json:"private"`
+	Public  []byte `json:"public"`
+	Private []byte `json:"private"`
 }
 
 type mldsa65Signer struct {
@@ -103,8 +103,8 @@ func (m *mldsa65Signer) MarshalPrivateKey() (*data.PrivateKey, error) {
 		return nil, err
 	}
 	valueBytes, err := json.Marshal(Mldsa65PrivateKeyValue{
-		Public:  data.HexBytes(pubBytes),
-		Private: data.HexBytes(privBytes),
+		Public:  pubBytes,
+		Private: privBytes,
 	})
 	if err != nil {
 		return nil, err
@@ -151,7 +151,7 @@ func (m *mldsa65Signer) UnmarshalPrivateKey(key *data.PrivateKey) error {
 
 func (m *mldsa65Signer) PublicData() *data.PublicKey {
 	pubBytes := m.privateKey.Public().(*mldsa65.PublicKey).Bytes()
-	keyValBytes, _ := json.Marshal(mldsa65Verifier{PublicKey: data.HexBytes(pubBytes)})
+	keyValBytes, _ := json.Marshal(mldsa65Verifier{PublicKey: pubBytes})
 	return &data.PublicKey{
 		Type:       data.KeyTypeMLDSA65,
 		Scheme:     data.KeySchemeMLDSA65,
