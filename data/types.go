@@ -30,10 +30,12 @@ const (
 	KeyTypeECDSA_SHA2_P256         KeyType = "ecdsa"
 	KeyTypeECDSA_SHA2_P256_OLD_FMT KeyType = "ecdsa-sha2-nistp256"
 	KeyTypeRSASSA_PSS_SHA256       KeyType = "rsa"
+	KeyTypeMLDSA65                 KeyType = "ml-dsa-65"
 
 	KeySchemeEd25519           KeyScheme = "ed25519"
 	KeySchemeECDSA_SHA2_P256   KeyScheme = "ecdsa-sha2-nistp256"
 	KeySchemeRSASSA_PSS_SHA256 KeyScheme = "rsassa-pss-sha256"
+	KeySchemeMLDSA65           KeyScheme = "ml-dsa-65"
 
 	HashAlgorithmSHA256 HashAlgorithm = "sha256"
 	HashAlgorithmSHA512 HashAlgorithm = "sha512"

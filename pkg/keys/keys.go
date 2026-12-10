@@ -18,8 +18,9 @@ var SignerMap sync.Map
 var VerifierMap sync.Map
 
 var (
-	ErrInvalid    = errors.New("tuf: signature verification failed")
-	ErrInvalidKey = errors.New("invalid key")
+	ErrInvalid        = errors.New("tuf: signature verification failed")
+	ErrInvalidKey     = errors.New("invalid key")
+	ErrUnknownKeyType = fmt.Errorf("%w: unknown key type", ErrInvalidKey)
 )
 
 // A Verifier verifies public key signatures.
@@ -60,7 +61,7 @@ type Signer interface {
 func GetVerifier(key *data.PublicKey) (Verifier, error) {
 	st, ok := VerifierMap.Load(key.Type)
 	if !ok {
-		return nil, ErrInvalidKey
+		return nil, ErrUnknownKeyType
 	}
 	s := st.(func() Verifier)()
 	if err := s.UnmarshalPublicKey(key); err != nil {
@@ -72,7 +73,7 @@ func GetVerifier(key *data.PublicKey) (Verifier, error) {
 func GetSigner(key *data.PrivateKey) (Signer, error) {
 	st, ok := SignerMap.Load(key.Type)
 	if !ok {
-		return nil, ErrInvalidKey
+		return nil, ErrUnknownKeyType
 	}
 	s := st.(func() Signer)()
 	if err := s.UnmarshalPrivateKey(key); err != nil {
