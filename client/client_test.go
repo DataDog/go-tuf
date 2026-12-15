@@ -560,6 +560,16 @@ func initRootTest(c *C, baseDir string) (*Client, func() error) {
 }
 
 func (s *ClientSuite) TestUpdateRoots(c *C) {
+	// Freeze expiration checks so static testdata fixtures (e.g. targets.json
+	// expiring 2025-10-17, while intentionally expired roots expired in 2021)
+	// remain deterministic over time.
+	origIsExpired := verify.IsExpired
+	refTime := time.Date(2025, time.July, 24, 0, 0, 0, 0, time.UTC)
+	verify.IsExpired = func(t time.Time) bool {
+		return !t.After(refTime)
+	}
+	defer func() { verify.IsExpired = origIsExpired }()
+
 	var tests = []struct {
 		fixturePath      string
 		expectedError    error
