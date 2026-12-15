@@ -66,5 +66,5 @@ jobs:
       - name: golangci-lint ${{ matrix.go-version }} ${{ matrix.os }}
         uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.1
+          version: v2.16
           args: --timeout 5m --verbose
