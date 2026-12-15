@@ -1,6 +1,8 @@
 package verify
 
 import (
+	"errors"
+
 	"github.com/DataDog/go-tuf/data"
 	"github.com/DataDog/go-tuf/internal/roles"
 	"github.com/DataDog/go-tuf/pkg/keys"
@@ -55,7 +57,12 @@ func NewDBFromDelegations(d *data.Delegations) (*DB, error) {
 func (db *DB) AddKey(id string, k *data.PublicKey) error {
 	verifier, err := keys.GetVerifier(k)
 	if err != nil {
-		return err // ErrInvalidKey
+		// Tolerate keys whose type has no registered verifier so roots can introduce
+		// new algorithms without breaking older clients; skipped keys never enter db.verifiers.
+		if errors.Is(err, keys.ErrUnknownKeyType) {
+			return nil
+		}
+		return err
 	}
 
 	// TUF is considering in TAP-12 removing the

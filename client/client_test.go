@@ -1670,3 +1670,61 @@ func (s *StateLessSuite) TestRejectsMultiSignaturesSameKeyDifferentIDs(c *C) {
 		c.Fatalf("client returned no error when updating with evil root")
 	}
 }
+
+func (s *ClientSuite) TestUnknownKeyTypeInRootRotation(c *C) {
+	classicalKey, err := keys.GenerateEd25519Key()
+	c.Assert(err, IsNil)
+
+	unknownKey := &data.PublicKey{
+		Type:       data.KeyType("future-pq-algo"),
+		Scheme:     data.KeyScheme("future-pq-algo"),
+		Algorithms: data.HashAlgorithms,
+		Value:      json.RawMessage(`{"public":"deadbeef"}`),
+	}
+	unknownID := unknownKey.IDs()[0]
+
+	makeRoot := func(version int64, includeUnknown bool, threshold int) []byte {
+		root := data.NewRoot()
+		root.Version = version
+		root.AddKey(classicalKey.PublicData())
+		keyIDs := append([]string{}, classicalKey.PublicData().IDs()...)
+		if includeUnknown {
+			root.AddKey(unknownKey)
+			keyIDs = append(keyIDs, unknownID)
+		}
+		for _, role := range []string{"root", "targets", "snapshot", "timestamp"} {
+			root.Roles[role] = &data.Role{
+				KeyIDs:    keyIDs,
+				Threshold: threshold,
+			}
+		}
+		signed, err := sign.Marshal(root, classicalKey)
+		c.Assert(err, IsNil)
+		if includeUnknown {
+			signed.Signatures = append(signed.Signatures, data.Signature{
+				KeyID:     unknownID,
+				Signature: data.HexBytes("010203"),
+			})
+		}
+		raw, err := json.Marshal(signed)
+		c.Assert(err, IsNil)
+		return raw
+	}
+
+	localStore := MemoryLocalStore()
+	c.Assert(localStore.SetMeta("root.json", makeRoot(1, false, 1)), IsNil)
+
+	// Root v2 adds an unknown-type key while keeping threshold 1 reachable via the classical key.
+	remoteStore := newFakeRemoteStore()
+	remoteStore.meta["2.root.json"] = newFakeFile(makeRoot(2, true, 1))
+
+	client := NewClient(localStore, remoteStore)
+	c.Assert(client.UpdateRoots(), IsNil)
+	c.Assert(client.rootVer, Equals, int64(2))
+
+	// Root v3 requires threshold 2, making the unknown-type key load-bearing; update must fail.
+	remoteStore.meta["3.root.json"] = newFakeFile(makeRoot(3, true, 2))
+	err = client.UpdateRoots()
+	c.Assert(err, DeepEquals, verify.ErrRoleThreshold{Expected: 2, Actual: 1})
+	c.Assert(client.rootVer, Equals, int64(2))
+}

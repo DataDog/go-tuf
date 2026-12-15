@@ -1,11 +1,13 @@
 package verify
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/DataDog/go-tuf/data"
 	"github.com/DataDog/go-tuf/pkg/keys"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDelegationsDB(t *testing.T) {
@@ -128,4 +130,89 @@ func TestTAP12(t *testing.T) {
 		Signed:     msg,
 		Signatures: []data.Signature{{KeyID: "key1", Signature: sig1}, {KeyID: "key1-alt", Signature: sig1Duplicate}},
 	}, "samekeys"), ErrRoleThreshold{2, 1}, "Threshold signing with repeat key")
+}
+
+func TestUnknownKeyTypeTolerance(t *testing.T) {
+	knownSigner, err := keys.GenerateEd25519Key()
+	require.NoError(t, err)
+	knownPub := knownSigner.PublicData()
+	knownID := knownPub.IDs()[0]
+
+	unknownPub := &data.PublicKey{
+		Type:       data.KeyType("future-pq-algo"),
+		Scheme:     data.KeyScheme("future-pq-algo"),
+		Algorithms: data.HashAlgorithms,
+		Value:      json.RawMessage(`{"public":"deadbeef"}`),
+	}
+	unknownID := unknownPub.IDs()[0]
+
+	db := NewDB()
+	require.NoError(t, db.AddKey(knownID, knownPub))
+	require.NoError(t, db.AddKey(unknownID, unknownPub))
+
+	_, err = db.GetVerifier(unknownID)
+	assert.ErrorIs(t, err, ErrMissingKey, "skipped key must not enter db.verifiers")
+
+	malformedKnown := &data.PublicKey{
+		Type:       data.KeyTypeEd25519,
+		Scheme:     data.KeySchemeEd25519,
+		Algorithms: data.HashAlgorithms,
+		Value:      json.RawMessage(`{"public":"deadbeef"}`),
+	}
+	assert.Error(t, db.AddKey("bad-ed25519", malformedKnown), "malformed key of known type must still fail")
+
+	msg := []byte("{}")
+	knownSig, err := knownSigner.SignMessage(msg)
+	require.NoError(t, err)
+
+	require.NoError(t, db.AddRole("t1", &data.Role{
+		KeyIDs:    []string{knownID, unknownID},
+		Threshold: 1,
+	}))
+	require.NoError(t, db.AddRole("t2", &data.Role{
+		KeyIDs:    []string{knownID, unknownID},
+		Threshold: 2,
+	}))
+
+	// Threshold 1 satisfied by known key even when unknown-type signature is also present.
+	assert.NoError(t, db.VerifySignatures(&data.Signed{
+		Signed: msg,
+		Signatures: []data.Signature{
+			{KeyID: unknownID, Signature: data.HexBytes("bad")},
+			{KeyID: knownID, Signature: knownSig},
+		},
+	}, "t1"))
+
+	// Unknown-type signature alone must never satisfy a role.
+	assert.ErrorIs(t, db.VerifySignatures(&data.Signed{
+		Signed:     msg,
+		Signatures: []data.Signature{{KeyID: unknownID, Signature: data.HexBytes("bad")}},
+	}, "t1"), ErrRoleThreshold{Expected: 1, Actual: 0})
+
+	// Threshold 2 cannot be met when only 1 known key signed.
+	assert.ErrorIs(t, db.VerifySignatures(&data.Signed{
+		Signed: msg,
+		Signatures: []data.Signature{
+			{KeyID: unknownID, Signature: data.HexBytes("bad")},
+			{KeyID: knownID, Signature: knownSig},
+		},
+	}, "t2"), ErrRoleThreshold{Expected: 2, Actual: 1})
+
+	// NewDBFromDelegations also tolerates unknown key types alongside known keys.
+	delDB, err := NewDBFromDelegations(&data.Delegations{
+		Keys: map[string]*data.PublicKey{
+			knownID:   knownPub,
+			unknownID: unknownPub,
+		},
+		Roles: []data.DelegatedRole{{
+			Name:      "delegated",
+			KeyIDs:    []string{knownID, unknownID},
+			Threshold: 1,
+		}},
+	})
+	require.NoError(t, err)
+	assert.NoError(t, delDB.VerifySignatures(&data.Signed{
+		Signed:     msg,
+		Signatures: []data.Signature{{KeyID: knownID, Signature: knownSig}},
+	}, "delegated"))
 }
